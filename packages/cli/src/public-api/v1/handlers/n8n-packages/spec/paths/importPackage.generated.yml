@@ -1,0 +1,586 @@
+operationId: importPackage
+tags:
+  - N8nPackage
+summary: 'Beta: Import an n8n package'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Upload a format 1 `.n8np` archive in the `package` form field. `N8N_PAYLOAD_SIZE_MAX` sets the upload limit (default 16 MB).
+
+  Set `conflictPolicy` to choose how to handle existing Agents, workflows, and Skills. Use `bindings` to map credentials before automatic matching. Packages with Agents require the Agents module.
+
+  **Check the result**
+
+  An HTTP 200 response can include publication failures. Check `agents[].publishing.state` and `workflows[].publishing.state`. The imported definitions stay saved. If a later step fails, check the error for completed Skill and Preference changes before you retry.
+
+  **Skills and Preferences**
+
+  Imported Skills are editable copies and receive no updates from external sources. Workflow references inside Skills keep their source IDs. Agent pins keep their original content. See `skills[].snapshots` and `agents[].skillRefs` for imported versions.
+
+  Personal Preferences belong to you on the destination. An ID that belongs to another user blocks the import. To remove Preferences, list their IDs in `deletedPreferenceIds`.
+
+  **API key scopes**
+
+  Include the import scope for each type you select. Additional scopes depend on what the import changes.
+
+  - Workflows require `workflow:import`. Publishing requires `workflow:activate` and unpublishing requires `workflow:deactivate`. Archiving, restoring, or deleting requires `workflow:delete`.
+  - Selected Skills require `skill:import`. Changes require `skill:create`, `skill:update`, or `skill:delete`. To import availability settings, enable the Agent and Skill Promotions preview on the destination. Changing these settings requires `skill:update` on an existing Skill.
+  - To import Preferences, enable them on the destination and grant `aiPreference:import`. Changes require `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`.
+  - New projects require `project:create`. New data tables require `dataTable:create`.
+  - New folders require `folder:create`. Folder changes require a license that supports folders.
+  - Agents require `agent:import` and `agent:read`. Changes can require `agent:create`, `agent:update`, `agent:publish`, or `agent:unpublish`. Archiving or restoring requires `agent:delete`.
+  - Updating project details requires `project:update`. Creating credentials requires `credential:create`.
+
+  Your project role must also allow each change.
+
+  Requires one of these API key scopes: `workflow:import`, `agent:import`, `aiPreference:import`, `skill:import`.
+x-required-scope: workflow:import,agent:import,aiPreference:import,skill:import
+parameters:
+  - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
+requestBody:
+  required: true
+  content:
+    multipart/form-data:
+      schema:
+        type: object
+        properties:
+          preferenceConflictPolicy:
+            type: string
+            enum:
+              - fail
+              - skip
+              - replace
+            description: If a Preference differs, `fail` (default) stops the import, `skip` keeps the existing content, and `replace` updates it. The source and creator stay the same.
+          deletedPreferenceIds:
+            type: string
+            description: JSON array of destination Preference IDs to delete. The package must include Preferences. Personal Preferences must belong to you. Project Preferences must belong to a destination project.
+          package:
+            type: string
+            format: binary
+            description: Gzip-compressed tar archive (`.n8np`).
+          skillIds:
+            type: string
+            description: JSON array of Skill IDs to import directly. Omit to use the package selection or send `[]` to select none. n8n still imports Skills needed by Agents it creates or updates.
+          deletedSkillIds:
+            type: string
+            description: JSON array of destination Skill IDs to delete. You can't delete synced Skills or Skills that are still in use.
+          projectId:
+            type: string
+            description: Destination project ID for Agents and workflows. Defaults to your personal project. For standalone project Preferences, specify a team or personal project.
+          folderId:
+            type: string
+            description: Destination folder ID. Defaults to the project root.
+          credentialMatchingMode:
+            type: string
+            enum:
+              - id-only
+              - name-and-type
+              - type-only
+            default: id-only
+            description: |-
+              `id-only` matches by ID. `name-and-type` requires an exact name and type. `type-only` accepts any credential of the same type.
+
+              For the last two modes, n8n checks credentials the project owns first, then shared credentials, then global credentials. n8n uses the most recently updated credential in the first group with a match.
+          credentialMissingMode:
+            type: string
+            enum:
+              - must-preexist
+              - create-stub
+              - create-with-values
+            default: create-stub
+            description: |-
+              `create-stub` creates an empty credential. `create-with-values` uses available package values or creates an empty credential if none are available. `must-preexist` stops the import if a credential is missing.
+
+              Creating credentials requires `credential:create`. With `id-only`, multiple projects can't create the same missing credential.
+
+              Complete the credentials in `credentials.stubbed` and `credentials.incomplete` before publishing affected workflows or Agents.
+          credentialConflictPolicy:
+            type: string
+            enum:
+              - keep-existing
+              - overwrite
+              - fail
+            default: keep-existing
+            description: |-
+              `keep-existing` leaves credentials unchanged. `overwrite` updates names and expressions for credentials the destination projects own. It can also replace or clear descriptions. It preserves secrets, other settings, arrays, and OAuth connections. It skips managed, end-user, and instance credentials. `fail` returns HTTP 409 if anything would change, even just a description.
+
+              Both `overwrite` and `fail` require permission to update credentials to compare values, even if they match. Changes also require the `credential:update` API key scope.
+          bindings:
+            type: string
+            default: '{}'
+            description: Map package credential IDs to destination IDs before automatic matching. Credential types must match. For example, `{"credentials":{"sourceId":"destinationId"}}`.
+          conflictPolicy:
+            type: string
+            enum:
+              - new-version
+              - fail
+              - skip
+            description: |-
+              For existing Agents and workflows, `new-version` saves the imported version, `skip` keeps the existing version, and `fail` stops the import. `new-version` also matches the archive status in the package.
+
+              A synced destination Skill always blocks import. `skip` keeps the current content and availability settings. `new-version` applies both from the package. `fail` stops the import if either differs. With `new-version` or `fail`, a new source version can create a local version even if the content matches. This requires `skill:update` for existing Skills. Retries reuse that version.
+
+              A missing version pinned by an Agent can require `skill:update` even with `skip`. New Skill versions affect all Agents that follow the latest version.
+          publishingPolicy:
+            type: string
+            enum:
+              - preserve-published-state
+              - match-source
+              - publish-all
+              - unpublish-all
+            default: preserve-published-state
+            description: |-
+              `preserve-published-state` keeps new items unpublished. It republishes updates only if the destination was published and the package includes the published source version.
+
+              `match-source` publishes the version active on the source. If the package omits that version, publication stays unchanged. If the source has no published version, n8n unpublishes the matching Agent or workflow.
+
+              `publish-all` publishes imported items. `unpublish-all` keeps new items unpublished and unpublishes updated items. Skipped items keep their status. Archived Agents and workflows stay unpublished.
+          idPolicy:
+            type: string
+            enum:
+              - source
+            default: source
+            description: New Agents and workflows use their package IDs. Existing matches keep their destination IDs. An ID already in use by another Agent or workflow of the same kind blocks the import.
+          missingNodeTypeMode:
+            type: string
+            enum:
+              - fail
+              - import-anyway
+            default: fail
+            description: If a workflow or Agent tool needs an unavailable node type or version, `fail` stops the import. `import-anyway` saves affected Agents and workflows but blocks publication.
+          projectConflictPolicy:
+            type: string
+            enum:
+              - merge
+              - fail
+              - overwrite
+            default: merge
+            description: |-
+              For a matching project ID, `merge` keeps the project details, `overwrite` updates the supplied details, and `fail` stops the import. Personal projects and team projects you can't update always block the import.
+
+              This also sets the default for `folderConflictPolicy`. With `overwrite`, check which workflows the import will remove.
+          folderConflictPolicy:
+            type: string
+            enum:
+              - merge
+              - fail
+              - overwrite
+            description: |-
+              Defaults to `projectConflictPolicy` for project packages and `merge` otherwise. `merge` reuses matching folders. `fail` stops the import if a folder exists. A folder ID under a different parent or in another project always blocks the import.
+
+              `overwrite` requires `projectConflictPolicy=overwrite`. It also removes workflows missing from the package at the project root and in package folders. It removes other folders only if empty. Removals require `workflow:delete` or `folder:delete`. See `overwriteDeletionPolicy`.
+          overwriteDeletionPolicy:
+            type: string
+            enum:
+              - archive
+              - hard-delete
+            default: archive
+            description: Applies when `folderConflictPolicy` is `overwrite`. `archive` keeps workflows and execution history recoverable. `hard-delete` permanently deletes both. Check `removedWorkflows[].deletion` because a workflow can stay archived if n8n can't delete it immediately.
+          dataTableMatchingMode:
+            type: string
+            enum:
+              - by-id
+            default: by-id
+            description: Match tables by ID within the destination project, even after a rename.
+          dataTableMissingMode:
+            type: string
+            enum:
+              - create
+              - must-preexist
+              - do-nothing
+            default: create
+            description: '`create` creates an empty table with the package ID and columns. `must-preexist` stops the import if a table is missing. `do-nothing` skips missing tables. The import never copies rows. Existing tables still follow `dataTableSchemaConflictPolicy`.'
+          dataTableSchemaConflictPolicy:
+            type: string
+            enum:
+              - keep-existing
+              - fail
+              - overwrite
+              - overwrite-non-destructive
+            default: keep-existing
+            description: |-
+              `keep-existing` requires matching column names and types but allows extra destination columns. `fail` rejects any difference.
+
+              `overwrite` changes the table for all workflows that use it. Removing a column or changing its type deletes its values. Rows and other columns stay intact. Renaming a column preserves its values if the package includes column IDs.
+
+              `overwrite-non-destructive` stops the import before it removes a column or changes its type. Check `overwriteChanges` for proposed changes. Updating tables requires `dataTable:update`.
+          variableMissingMode:
+            type: string
+            enum:
+              - do-nothing
+              - must-preexist
+              - create-stub
+              - create-with-value
+            default: create-with-value
+            description: n8n checks the destination project first, then global variables. If a variable is missing, `create-with-value` uses the package value or an empty string. `create-stub` always creates an empty variable. `do-nothing` reports the name in `variables.missing`. `must-preexist` stops the import. Creating variables requires a license that supports variables and `variable:create`.
+          variableConflictPolicy:
+            type: string
+            enum:
+              - keep-existing
+              - overwrite
+              - fail
+            default: keep-existing
+            description: |-
+              When the package supplies a different value, `keep-existing` keeps the current value, `fail` returns HTTP 409, and `overwrite` replaces it, even if the current value is empty.
+
+              Overwriting a global variable affects every project that uses it. If projects would overwrite the same variable with different values, the import returns HTTP 409. Create project variables or import the projects separately.
+
+              Updates require a license that supports variables, the `variable:update` API key scope, and permission to update the project or global variable.
+          variableParentPolicy:
+            type: string
+            enum:
+              - project
+              - global
+            description: Create missing variables in the destination project (`project`, default) or globally (`global`). Omit this field for project packages, which keep each variable's original scope.
+          skillParentPolicy:
+            type: string
+            enum:
+              - project
+              - global
+            description: Import Skills into the destination project (`project`, default) or the instance (`global`). Omit this field for project packages, which keep each Skill's original scope.
+          tagMissingMode:
+            type: string
+            enum:
+              - create
+              - do-nothing
+            default: create
+            description: If a tag ID is missing, `create` adds a global tag with the package ID and name. This requires `tag:create`. `do-nothing` omits the tag and lists it in `tags.skipped`.
+          tagConflictPolicy:
+            type: string
+            enum:
+              - skip
+              - fail
+              - rename
+            default: skip
+            description: If a tag ID or name conflicts, `skip` omits the tag and `fail` returns HTTP 409. `rename` uses the package name for a matching ID or the package ID for a matching name. It keeps existing tag assignments and requires `tag:update`. If the ID and name match different tags, the import stops.
+        required:
+          - package
+          - conflictPolicy
+        additionalProperties: false
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/importResultDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    description: At least one conflict blocks the import. Check `issues` for the affected items and conflict types.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            message:
+              type: string
+            issues:
+              type: array
+              items:
+                $ref: ../../../../shared/spec/schemas/importBlockingIssue.generated.yml
+            preferences:
+              type: array
+              items:
+                oneOf:
+                  - $ref: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                discriminator:
+                  propertyName: scope
+                  mapping:
+                    project: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                    instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                    user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                type: object
+            skills:
+              type: array
+              items:
+                type: object
+                properties:
+                  skillId:
+                    type: string
+                  name:
+                    type: string
+                  projectId:
+                    type: string
+                    nullable: true
+                  status:
+                    type: string
+                    enum:
+                      - created
+                      - updated
+                      - unchanged
+                      - skipped
+                      - deleted
+                  followingAgentCount:
+                    type: integer
+                    minimum: 0
+                  snapshots:
+                    $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
+                required:
+                  - skillId
+                  - name
+                  - projectId
+                  - status
+                  - followingAgentCount
+            counts:
+              type: object
+              properties:
+                preferences:
+                  type: object
+                  properties:
+                    created:
+                      type: number
+                    updated:
+                      type: number
+                    removed:
+                      type: number
+                    skipped:
+                      type: number
+                  required:
+                    - created
+                    - updated
+                    - removed
+                    - skipped
+                skills:
+                  type: object
+                  properties:
+                    created:
+                      type: integer
+                      minimum: 0
+                    updated:
+                      type: integer
+                      minimum: 0
+                    unchanged:
+                      type: integer
+                      minimum: 0
+                    skipped:
+                      type: integer
+                      minimum: 0
+                    deleted:
+                      type: integer
+                      minimum: 0
+                  required:
+                    - created
+                    - updated
+                    - unchanged
+                    - skipped
+                    - deleted
+          required:
+            - message
+  '413':
+    $ref: ../../../../shared/spec/responses/contentTooLarge.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '422':
+    description: Check `issues` for missing dependencies, invalid data, permission limits, or other problems that block the import.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            message:
+              type: string
+            issues:
+              type: array
+              items:
+                $ref: ../../../../shared/spec/schemas/importBlockingIssue.generated.yml
+            preferences:
+              type: array
+              items:
+                oneOf:
+                  - $ref: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                discriminator:
+                  propertyName: scope
+                  mapping:
+                    project: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                    instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                    user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                type: object
+            skills:
+              type: array
+              items:
+                type: object
+                properties:
+                  skillId:
+                    type: string
+                  name:
+                    type: string
+                  projectId:
+                    type: string
+                    nullable: true
+                  status:
+                    type: string
+                    enum:
+                      - created
+                      - updated
+                      - unchanged
+                      - skipped
+                      - deleted
+                  followingAgentCount:
+                    type: integer
+                    minimum: 0
+                  snapshots:
+                    $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
+                required:
+                  - skillId
+                  - name
+                  - projectId
+                  - status
+                  - followingAgentCount
+            counts:
+              type: object
+              properties:
+                preferences:
+                  type: object
+                  properties:
+                    created:
+                      type: number
+                    updated:
+                      type: number
+                    removed:
+                      type: number
+                    skipped:
+                      type: number
+                  required:
+                    - created
+                    - updated
+                    - removed
+                    - skipped
+                skills:
+                  type: object
+                  properties:
+                    created:
+                      type: integer
+                      minimum: 0
+                    updated:
+                      type: integer
+                      minimum: 0
+                    unchanged:
+                      type: integer
+                      minimum: 0
+                    skipped:
+                      type: integer
+                      minimum: 0
+                    deleted:
+                      type: integer
+                      minimum: 0
+                  required:
+                    - created
+                    - updated
+                    - unchanged
+                    - skipped
+                    - deleted
+          required:
+            - message
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '500':
+    description: Internal server error.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            message:
+              type: string
+            issues:
+              type: array
+              items:
+                $ref: ../../../../shared/spec/schemas/importBlockingIssue.generated.yml
+            preferences:
+              type: array
+              items:
+                oneOf:
+                  - $ref: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                discriminator:
+                  propertyName: scope
+                  mapping:
+                    project: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                    instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                    user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                type: object
+            skills:
+              type: array
+              items:
+                type: object
+                properties:
+                  skillId:
+                    type: string
+                  name:
+                    type: string
+                  projectId:
+                    type: string
+                    nullable: true
+                  status:
+                    type: string
+                    enum:
+                      - created
+                      - updated
+                      - unchanged
+                      - skipped
+                      - deleted
+                  followingAgentCount:
+                    type: integer
+                    minimum: 0
+                  snapshots:
+                    $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
+                required:
+                  - skillId
+                  - name
+                  - projectId
+                  - status
+                  - followingAgentCount
+            counts:
+              type: object
+              properties:
+                preferences:
+                  type: object
+                  properties:
+                    created:
+                      type: number
+                    updated:
+                      type: number
+                    removed:
+                      type: number
+                    skipped:
+                      type: number
+                  required:
+                    - created
+                    - updated
+                    - removed
+                    - skipped
+                skills:
+                  type: object
+                  properties:
+                    created:
+                      type: integer
+                      minimum: 0
+                    updated:
+                      type: integer
+                      minimum: 0
+                    unchanged:
+                      type: integer
+                      minimum: 0
+                    skipped:
+                      type: integer
+                      minimum: 0
+                    deleted:
+                      type: integer
+                      minimum: 0
+                  required:
+                    - created
+                    - updated
+                    - unchanged
+                    - skipped
+                    - deleted
+          required:
+            - message

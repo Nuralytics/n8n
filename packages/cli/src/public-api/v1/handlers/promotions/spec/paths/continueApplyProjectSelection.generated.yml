@@ -1,0 +1,112 @@
+operationId: continueApplyProjectSelection
+tags:
+  - Promotions
+summary: 'Beta: Continue applying selected project changes'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Resend the same `workflowIds`, `folderIds`, and `credentialIds`. Set `confirmDestructiveChanges` only if you accept the loss of values in removed or retyped columns.
+
+  Send `expectedSource` with `environmentId`, `branchName`, and the full `commitSha` from the blocked result. Include `expectedPreviewRevision` to limit confirmations to the reviewed changes.
+
+  Resolve all dependencies marked `blocking: true`. To proceed without the others, set `confirmMissingDependencies`. You can't publish affected workflows until the dependencies are available.
+
+  If `status` is `source-changed` or `preview-changed`, get a new preview. For `blocked`, see `check` for remaining issues. Only `applied` includes counts.
+
+  HTTP 423 means another operation is running on the environment. Retry when it finishes.
+
+  Requires the `promotions:apply` API key scope.
+x-required-scope: promotions:apply
+parameters:
+  - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
+  - schema:
+      type: string
+    required: true
+    description: The ID of the project
+    name: projectId
+    in: path
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          workflowIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+              maxLength: 36
+          folderIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+              maxLength: 36
+            description: Folder IDs to create, move, or rename to match the branch.
+          credentialIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+              maxLength: 36
+            description: IDs of existing project credentials. Apply updates their names, descriptions, and expressions. Secrets and settings stay unchanged. A missing credential blocks Apply.
+          expectedSource:
+            type: object
+            properties:
+              environmentId:
+                type: string
+                minLength: 1
+                maxLength: 36
+              branchName:
+                type: string
+                minLength: 1
+              commitSha:
+                type: string
+                pattern: ^[0-9a-f]{40}([0-9a-f]{24})?$
+            required:
+              - environmentId
+              - branchName
+              - commitSha
+            additionalProperties: false
+          expectedPreviewRevision:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+            description: Send the reviewed `revision`. If the preview changes, n8n returns `preview-changed` and makes no changes.
+          confirmDestructiveChanges:
+            type: boolean
+            description: Allow column removals and type changes. Both delete all values in those columns. An instance Apply also deletes team projects missing from the branch and all their contents, unless they have their own Apply environment. Without `expectedPreviewRevision`, you also confirm changes since your review, including deletion of new projects.
+          confirmMissingDependencies:
+            type: boolean
+            description: 'Continue without missing dependencies marked `blocking: false`. Without `expectedPreviewRevision`, you also confirm dependencies that went missing after your review.'
+        required:
+          - expectedSource
+        additionalProperties: false
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/applyPackageResultDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '422':
+    $ref: ../../../../shared/spec/responses/unprocessableEntity.yml
+  '423':
+    $ref: ../../../../shared/spec/responses/locked.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

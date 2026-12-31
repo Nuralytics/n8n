@@ -1,0 +1,98 @@
+operationId: listAgents
+tags:
+  - Agent
+summary: List agents
+description: |-
+  List the agents in the projects where you hold the agent:list permission. The response is one cursor page: read the next page with the cursor query parameter. Narrow the list to one project with projectId.
+
+  Requires the `agent:list` API key scope.
+x-required-scope: agent:list
+parameters:
+  - $ref: ../../../../shared/spec/parameters/cursor.yml
+  - $ref: ../../../../shared/spec/parameters/limit.yml
+  - schema:
+      type: string
+      minLength: 1
+    required: false
+    name: projectId
+    in: query
+  - schema:
+      type: string
+      description: Filter by custom field values. A JSON object from custom field key to the value to match, for example `{"department":"Finance"}`. A value matches an option label (case-insensitive), an option ID in an object, or a user ID. All keys must match. The API validates this parameter even when custom fields are disabled. If disabled, it does not apply the filter.
+      example: '{"department":"Finance"}'
+    required: false
+    description: Filter by custom field values. A JSON object from custom field key to the value to match, for example `{"department":"Finance"}`. A value matches an option label (case-insensitive), an option ID in an object, or a user ID. All keys must match. The API validates this parameter even when custom fields are disabled. If disabled, it does not apply the filter.
+    name: customFields
+    in: query
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            data:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  name:
+                    type: string
+                  projectId:
+                    type: string
+                  availableInMCP:
+                    type: boolean
+                  isArchived:
+                    type: boolean
+                  versionId:
+                    type: string
+                    nullable: true
+                  activeVersionId:
+                    type: string
+                    nullable: true
+                  createdAt:
+                    type: string
+                  updatedAt:
+                    type: string
+                  customFields:
+                    type: object
+                    additionalProperties:
+                      oneOf:
+                        - $ref: ../../../../shared/spec/schemas/customFieldSingleSelectValue.generated.yml
+                        - $ref: ../../../../shared/spec/schemas/customFieldMultiSelectValue.generated.yml
+                        - $ref: ../../../../shared/spec/schemas/customFieldUserValue.generated.yml
+                      discriminator:
+                        propertyName: type
+                        mapping:
+                          single-select: ../../../../shared/spec/schemas/customFieldSingleSelectValue.generated.yml
+                          multi-select: ../../../../shared/spec/schemas/customFieldMultiSelectValue.generated.yml
+                          user: ../../../../shared/spec/schemas/customFieldUserValue.generated.yml
+                      type: object
+                    description: Custom field values, keyed by custom field key. Present only when custom fields are enabled.
+                required:
+                  - id
+                  - name
+                  - projectId
+                  - availableInMCP
+                  - isArchived
+                  - versionId
+                  - activeVersionId
+                  - createdAt
+                  - updatedAt
+            nextCursor:
+              type: string
+              nullable: true
+          required:
+            - data
+            - nextCursor
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

@@ -1,0 +1,556 @@
+type: object
+properties:
+  package:
+    type: object
+    properties:
+      sourceN8nVersion:
+        type: string
+      sourceId:
+        type: string
+    required:
+      - sourceN8nVersion
+      - sourceId
+  skills:
+    type: array
+    items:
+      type: object
+      properties:
+        skillId:
+          type: string
+        name:
+          type: string
+        projectId:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - created
+            - updated
+            - unchanged
+            - skipped
+            - deleted
+        followingAgentCount:
+          type: integer
+          minimum: 0
+        snapshots:
+          $ref: skillSnapshotImportSummary.generated.yml
+      required:
+        - skillId
+        - name
+        - projectId
+        - status
+        - followingAgentCount
+  agents:
+    type: array
+    items:
+      type: object
+      properties:
+        skillRefs:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+                enum:
+                  - skill
+              id:
+                type: string
+              versionId:
+                type: string
+                format: uuid
+            required:
+              - type
+              - id
+        sourceAgentId:
+          type: string
+          description: Agent ID in the package.
+        localId:
+          type: string
+          description: Destination Agent ID. New Agents use the package ID.
+        name:
+          type: string
+        projectId:
+          type: string
+        activeVersionId:
+          type: string
+          nullable: true
+          description: Published Agent version after import, or `null` if unpublished.
+        status:
+          type: string
+          enum:
+            - created
+            - updated
+            - skipped
+        publishing:
+          type: object
+          properties:
+            state:
+              type: string
+              enum:
+                - published
+                - unpublished
+                - unchanged
+                - blocked
+                - failed
+              description: "`blocked` means no version is active. `unchanged` with `skippedPublishReason` means a previous version is still active. `failed` means n8n tried to publish or unpublish but couldn't."
+            error:
+              type: string
+              description: Why n8n failed to publish or unpublish.
+            blockedReason:
+              type: string
+              enum:
+                - stub-credential
+                - incomplete-credential
+                - missing-node-type
+                - channel-setup-required
+              description: Why n8n couldn't publish the imported version when no version was active.
+            skippedPublishReason:
+              type: string
+              enum:
+                - stub-credential
+                - incomplete-credential
+                - missing-node-type
+                - channel-setup-required
+              description: Why n8n kept the previous version active.
+          required:
+            - state
+          description: Publication result. A failure leaves the imported Agent in place.
+        channels:
+          type: array
+          items:
+            oneOf:
+              - $ref: importedAgentReusedChannel.generated.yml
+              - $ref: importedAgentSetupRequiredChannel.generated.yml
+            discriminator:
+              propertyName: status
+              mapping:
+                reused: importedAgentReusedChannel.generated.yml
+                setup-required: importedAgentSetupRequiredChannel.generated.yml
+            type: object
+          description: Channel results for this Agent. Package credentials can't connect channels. Empty for skipped Agents.
+      required:
+        - sourceAgentId
+        - localId
+        - name
+        - projectId
+        - activeVersionId
+        - status
+        - publishing
+        - channels
+  preferences:
+    type: array
+    items:
+      oneOf:
+        - $ref: importedProjectPreference.generated.yml
+        - $ref: importedInstanceOrUserPreference.generated.yml
+      discriminator:
+        propertyName: scope
+        mapping:
+          project: importedProjectPreference.generated.yml
+          instance: importedInstanceOrUserPreference.generated.yml
+          user: importedInstanceOrUserPreference.generated.yml
+      type: object
+  counts:
+    type: object
+    properties:
+      preferences:
+        type: object
+        properties:
+          created:
+            type: number
+          updated:
+            type: number
+          removed:
+            type: number
+          skipped:
+            type: number
+        required:
+          - created
+          - updated
+          - removed
+          - skipped
+      skills:
+        type: object
+        properties:
+          created:
+            type: integer
+            minimum: 0
+          updated:
+            type: integer
+            minimum: 0
+          unchanged:
+            type: integer
+            minimum: 0
+          skipped:
+            type: integer
+            minimum: 0
+          deleted:
+            type: integer
+            minimum: 0
+        required:
+          - created
+          - updated
+          - unchanged
+          - skipped
+          - deleted
+      agents:
+        type: object
+        properties:
+          created:
+            type: integer
+            minimum: 0
+          updated:
+            type: integer
+            minimum: 0
+          skipped:
+            type: integer
+            minimum: 0
+        required:
+          - created
+          - updated
+          - skipped
+    required:
+      - agents
+  workflows:
+    type: array
+    items:
+      type: object
+      properties:
+        sourceWorkflowId:
+          type: string
+          description: Workflow ID in the package.
+        localId:
+          type: string
+          description: Destination workflow ID. New workflows use the package ID.
+        name:
+          type: string
+        projectId:
+          type: string
+        parentFolderId:
+          type: string
+          nullable: true
+        activeVersionId:
+          type: string
+          nullable: true
+          description: Published workflow version after import, or `null` if unpublished.
+        isArchived:
+          type: boolean
+          description: "`new-version` uses the package's archive status. Skipped workflows keep their status."
+        publishing:
+          type: object
+          properties:
+            state:
+              type: string
+              enum:
+                - published
+                - unpublished
+                - unchanged
+                - blocked
+                - failed
+              description: "`blocked` means no version is active. `unchanged` with `skippedPublishReason` means a previous version is still active. `failed` means n8n tried to publish or unpublish but couldn't."
+            error:
+              type: string
+              description: Why n8n failed to publish or unpublish.
+            blockedReason:
+              type: string
+              enum:
+                - stub-credential
+                - incomplete-credential
+                - missing-node-type
+                - channel-setup-required
+              description: Why n8n couldn't publish the imported version when no version was active.
+            skippedPublishReason:
+              type: string
+              enum:
+                - stub-credential
+                - incomplete-credential
+                - missing-node-type
+                - channel-setup-required
+              description: Why n8n kept the previous version active.
+          required:
+            - state
+          description: Publication result for this workflow.
+        status:
+          type: string
+          enum:
+            - created
+            - updated
+            - skipped
+          description: Import result for this workflow.
+      required:
+        - sourceWorkflowId
+        - localId
+        - name
+        - projectId
+        - parentFolderId
+        - activeVersionId
+        - isArchived
+        - publishing
+        - status
+  removedWorkflows:
+    type: array
+    items:
+      type: object
+      properties:
+        workflowId:
+          type: string
+          description: ID of the removed workflow.
+        name:
+          type: string
+        projectId:
+          type: string
+          description: Project that contained the workflow.
+        parentFolderId:
+          type: string
+          nullable: true
+          description: Previous folder, or `null` for the project root.
+        deletion:
+          type: string
+          enum:
+            - archived
+            - deleted
+          description: Actual result. If n8n can't delete a workflow immediately, `hard-delete` can return `archived`.
+      required:
+        - workflowId
+        - name
+        - projectId
+        - parentFolderId
+        - deletion
+    description: Workflows removed from the destination.
+  removedFolders:
+    type: array
+    items:
+      type: object
+      properties:
+        folderId:
+          type: string
+        name:
+          type: string
+        projectId:
+          type: string
+        parentFolderId:
+          type: string
+          nullable: true
+          description: Parent folder, or `null` for the project root.
+      required:
+        - folderId
+        - name
+        - projectId
+        - parentFolderId
+    description: Empty folders removed under `folderConflictPolicy=overwrite`.
+  folders:
+    type: array
+    items:
+      type: object
+      properties:
+        sourceFolderId:
+          type: string
+          description: Folder ID in the package.
+        localId:
+          type: string
+          description: Destination folder ID. Matches `sourceFolderId`.
+        name:
+          type: string
+        parentFolderId:
+          type: string
+          nullable: true
+          description: Destination parent folder, or `null` for the project root.
+        status:
+          type: string
+          enum:
+            - created
+            - skipped
+          description: Import result for this folder.
+      required:
+        - sourceFolderId
+        - localId
+        - name
+        - parentFolderId
+        - status
+    description: Folders the import created or skipped.
+  projects:
+    type: array
+    items:
+      type: object
+      properties:
+        sourceProjectId:
+          type: string
+          description: Project ID in the package.
+        localId:
+          type: string
+          description: Destination project ID. Matches `sourceProjectId`.
+        name:
+          type: string
+          description: Project name after import. `merge` keeps the existing name.
+        status:
+          type: string
+          enum:
+            - created
+            - updated
+            - skipped
+          description: "`skipped` means the project details didn't change. n8n still imported the contents."
+      required:
+        - sourceProjectId
+        - localId
+        - name
+        - status
+    description: Project results. Empty for packages without projects.
+  bindings:
+    type: object
+    properties:
+      agents:
+        type: object
+        additionalProperties:
+          type: string
+        description: Package Agent IDs mapped to destination IDs, including skipped Agents.
+      workflows:
+        type: object
+        additionalProperties:
+          type: string
+      credentials:
+        type: object
+        additionalProperties:
+          type: string
+        description: Package credential IDs mapped to existing or new destination credentials.
+    required:
+      - agents
+      - workflows
+      - credentials
+    description: Package IDs mapped to destination IDs by type.
+  credentials:
+    type: object
+    properties:
+      matched:
+        type: array
+        items:
+          type: string
+        description: Package IDs of matching credentials that stayed unchanged.
+      stubbed:
+        type: array
+        items:
+          type: string
+        description: Package IDs of credentials created without values.
+      seeded:
+        type: array
+        items:
+          type: string
+        description: Package IDs of credentials created with all source values.
+      incomplete:
+        type: array
+        items:
+          type: string
+        description: Package IDs of new credentials that may lack values. Complete them before publishing workflows or Agents that use them.
+      updated:
+        type: array
+        items:
+          type: string
+        description: Package IDs of credentials updated under `overwrite`. Excludes unchanged matches.
+    required:
+      - matched
+      - stubbed
+      - seeded
+      - incomplete
+      - updated
+    description: Credential results by package ID. See `bindings.credentials` for destination IDs.
+  dataTables:
+    type: object
+    properties:
+      matched:
+        type: integer
+        minimum: 0
+      created:
+        type: integer
+        minimum: 0
+      updated:
+        type: integer
+        minimum: 0
+    required:
+      - matched
+      - created
+      - updated
+  variables:
+    type: object
+    properties:
+      matched:
+        type: array
+        items:
+          type: string
+        description: Existing variables that kept their values.
+      missing:
+        type: array
+        items:
+          type: string
+        description: Variables still missing after import. With `do-nothing`, the import can succeed without them.
+      created:
+        type: array
+        items:
+          type: string
+        description: Variables created with values from the package.
+      stubbed:
+        type: array
+        items:
+          type: string
+        description: Variables created with empty values.
+      updated:
+        type: array
+        items:
+          type: string
+        description: Variables whose values the import replaced.
+    required:
+      - matched
+      - missing
+      - created
+      - stubbed
+      - updated
+    description: Variable names by result. The same name can have different results in different projects. The response omits values.
+  tags:
+    type: object
+    properties:
+      matched:
+        type: array
+        items:
+          type: string
+        description: Tags with matching IDs and names.
+      created:
+        type: array
+        items:
+          type: string
+        description: Names of new tags.
+      renamed:
+        type: array
+        items:
+          type: string
+        description: New names of existing tags.
+      reconciled:
+        type: array
+        items:
+          type: string
+        description: Tags that kept their names and assignments but took the package IDs.
+      skipped:
+        type: array
+        items:
+          type: string
+        description: Tags the import skipped because they were missing or conflicted.
+    required:
+      - matched
+      - created
+      - renamed
+      - reconciled
+      - skipped
+    description: Tag names by import result.
+required:
+  - package
+  - agents
+  - counts
+  - workflows
+  - removedWorkflows
+  - removedFolders
+  - folders
+  - projects
+  - bindings
+  - credentials
+  - dataTables
+  - variables
+  - tags

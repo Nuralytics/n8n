@@ -1,0 +1,95 @@
+operationId: promoteProjectSelection
+tags:
+  - Promotions
+summary: 'Beta: Promote selected workflows, folders, and credentials'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Push the selected changes to the project's Promote branch or the instance default. n8n always pushes project details, even if you omit all three ID lists. Selected folders include their parents. Credentials must belong to this project. Secret values stay on the instance.
+
+  Archived workflows stay archived. Selecting a deleted workflow removes it from the branch. Move workflows back to their original project before promoting them. If the branch already matches the selection, n8n returns HTTP 400 with `Nothing to promote`.
+
+  When reviews are on, GitLab opens a merge request if the instance or environment requires approval. Generic Git always pushes to the base branch.
+
+  To promote only what you reviewed, call `getPromotionChanges` with `direction=promote`. Send its `revision` as `expectedPreviewRevision`.
+
+  Check `status`. For `preview-changed`, review the changes again. For `missing-dependencies`, review `missingDependencies` and set `confirmMissingDependencies` to push without them. Only `promoted` means n8n pushed changes. See `counts` and `git.branchName` for the result.
+
+  HTTP 423 means another operation is running on the environment. Retry when it finishes.
+
+  Requires the `promotions:promote` API key scope.
+x-required-scope: promotions:promote
+parameters:
+  - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
+  - schema:
+      type: string
+    required: true
+    description: The ID of the project
+    name: projectId
+    in: path
+requestBody:
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          workflowIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+              maxLength: 36
+          folderIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+              maxLength: 36
+            description: Folder IDs to promote. Includes empty folders and preserves their names and locations.
+          credentialIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+              maxLength: 36
+            description: IDs of credentials this project owns. You can promote them separately from workflows. Secret values stay on this instance.
+          commitMessage:
+            type: string
+            minLength: 1
+            maxLength: 1000
+            description: Git commit message. By default, n8n generates one.
+          expectedPreviewRevision:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+            description: Send the reviewed `revision`. If the preview changes, n8n returns `preview-changed` and makes no changes.
+          confirmMissingDependencies:
+            type: boolean
+            description: Push without missing dependencies. Otherwise, n8n returns `missing-dependencies` and pushes nothing. Without `expectedPreviewRevision`, you also confirm dependencies that went missing after your review.
+        additionalProperties: false
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/promotePackageResultDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '422':
+    $ref: ../../../../shared/spec/responses/unprocessableEntity.yml
+  '423':
+    $ref: ../../../../shared/spec/responses/locked.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

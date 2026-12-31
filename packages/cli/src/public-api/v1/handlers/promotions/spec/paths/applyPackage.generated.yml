@@ -1,0 +1,84 @@
+operationId: applyPackage
+tags:
+  - Promotions
+summary: 'Beta: Apply a package to the instance'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Instance owners and admins can update team projects from the latest commit on the instance Apply branch. Projects with their own Apply environment are excluded.
+
+  This can remove workflows and folders missing from the branch. Deleting entire projects requires confirmation. Existing variable values, including empty strings, stay unchanged. n8n checks project permissions and blocks moves between projects.
+
+  To apply only what you reviewed, send `expectedSource` with the environment ID, branch name, and full commit SHA. Send the preview's `revision` as `expectedPreviewRevision`.
+
+  Check `status`. For `source-changed` or `preview-changed`, get a new preview. For `blocked`, inspect `check` for missing dependencies, permissions, and conflicts. Keep `environmentId` and `git` for the continue request. Only `applied` includes counts.
+
+  HTTP 423 means another operation is running on the environment. Retry when it finishes.
+
+  Requires the `promotions:apply` API key scope.
+x-required-scope: promotions:apply
+parameters:
+  - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
+  - schema:
+      type: string
+      format: uuid
+    required: true
+    description: The ID of the promotion environment.
+    name: promotionEnvironmentId
+    in: path
+requestBody:
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          expectedSource:
+            type: object
+            properties:
+              environmentId:
+                type: string
+                minLength: 1
+                maxLength: 36
+              branchName:
+                type: string
+                minLength: 1
+              commitSha:
+                type: string
+                pattern: ^[0-9a-f]{40}([0-9a-f]{24})?$
+            required:
+              - environmentId
+              - branchName
+              - commitSha
+            additionalProperties: false
+          expectedPreviewRevision:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+            description: Send the reviewed `revision`. If the preview changes, n8n returns `preview-changed` and makes no changes.
+        additionalProperties: false
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/applyPackageResultDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '422':
+    $ref: ../../../../shared/spec/responses/unprocessableEntity.yml
+  '423':
+    $ref: ../../../../shared/spec/responses/locked.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

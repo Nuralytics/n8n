@@ -1,0 +1,37 @@
+import { test, expect, instanceAiTestConfig } from './fixtures';
+
+test.use(instanceAiTestConfig);
+test.describe(
+	'Instance AI chat basics',
+	{
+		annotation: [{ type: 'owner', description: 'instanceAI' }],
+	},
+	() => {
+		test('should display user and assistant messages in timeline', async ({ n8n }) => {
+			await n8n.navigate.toInstanceAi();
+
+			await n8n.instanceAi.sendMessage('Say hello back to me');
+
+			await expect(n8n.instanceAi.getUserMessages().first()).toContainText('Say hello back to me');
+			await n8n.instanceAi.waitForAssistantResponse(120_000);
+			await expect(n8n.instanceAi.getAssistantMessages().first()).toBeVisible();
+		});
+
+		test('should persist messages after page reload', async ({ n8n }) => {
+			await n8n.navigate.toInstanceAi();
+
+			await n8n.instanceAi.sendMessage('Remember this persistence message');
+			await n8n.instanceAi.waitForResponseComplete(120_000);
+			await expect(n8n.page).toHaveURL(/\/assistant\/[^/]+$/);
+
+			await n8n.page.reload();
+			await expect(n8n.instanceAi.getChatInput()).toBeVisible({ timeout: 30_000 });
+
+			await expect(n8n.instanceAi.getUserMessages().first()).toContainText(
+				'Remember this persistence message',
+				{ timeout: 30_000 },
+			);
+			await expect(n8n.instanceAi.getAssistantMessages().first()).toBeVisible({ timeout: 30_000 });
+		});
+	},
+);

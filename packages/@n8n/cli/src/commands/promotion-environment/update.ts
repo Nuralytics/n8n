@@ -1,0 +1,34 @@
+import { Args, Flags } from '@oclif/core';
+
+import { GENERIC_GIT_REVIEW_WARNING, hasReviewSettingWithoutEffect } from './review-warning';
+import { BaseCommand } from '../../base-command';
+
+export default class PromotionEnvironmentUpdate extends BaseCommand {
+	static override description =
+		'Update a promotion environment from JSON\n\n' +
+		"Send the full remote or settings object to replace it. You can't change the direction or scope.";
+
+	static override examples = [
+		'echo \'{"name":"Production (EU)"}\' | <%= config.bin %> promotion-environment update env-1 --stdin',
+		'echo \'{"settings":{"schemaVersion":1,"baseBranchName":"main","createBranchOnPromotion":true}}\' | <%= config.bin %> promotion-environment update env-1 --stdin',
+		'<%= config.bin %> promotion-environment update env-1 --file=environment.json',
+	];
+
+	static override args = { id: Args.string({ description: 'Environment ID', required: true }) };
+
+	static override flags = {
+		...BaseCommand.baseFlags,
+		file: Flags.string({ description: 'Path to environment JSON file' }),
+		stdin: Flags.boolean({ description: 'Read environment JSON from stdin', default: false }),
+	};
+
+	async run() {
+		const { args, flags } = await this.parse(PromotionEnvironmentUpdate);
+		await this.execute(async () => {
+			const body = JSON.parse(this.readInput(flags)) as unknown;
+			const environment = await this.getClient(flags).updatePromotionEnvironment(args.id, body);
+			this.output(environment, flags);
+			if (hasReviewSettingWithoutEffect(environment)) this.logToStderr(GENERIC_GIT_REVIEW_WARNING);
+		});
+	}
+}

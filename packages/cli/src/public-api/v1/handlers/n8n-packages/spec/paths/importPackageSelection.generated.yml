@@ -1,0 +1,427 @@
+operationId: importPackageSelection
+tags:
+  - N8nPackage
+summary: 'Beta: Import selected workflows, Skills, and Preferences'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Upload a format 1 `.n8np` archive in the `package` form field. `N8N_PAYLOAD_SIZE_MAX` sets the upload limit (default 16 MB).
+
+  Use a project package without Agents. For packages with Agents, use `POST /n8n-packages/import`.
+
+  Set `selectedProjectId` to one project in the package. n8n creates the project if its ID is missing on this instance. Existing project details stay unchanged.
+
+  Send ID lists as JSON arrays. Use `selectedWorkflowIds=[]` to import no workflows. n8n merges only the folders on the paths to selected workflows.
+
+  List items to remove in the deletion lists. With `new-version`, n8n can also archive or restore selected workflows to match the package. Workflow publication follows `match-source`.
+
+  **API key scopes**
+
+  Include the import scope for each type you select. Additional scopes depend on what the import changes.
+
+  - Workflows require `workflow:import`. Publishing requires `workflow:activate` and unpublishing requires `workflow:deactivate`. Archiving, restoring, or deleting requires `workflow:delete`.
+  - Selected Skills require `skill:import`. Changes require `skill:create`, `skill:update`, or `skill:delete`. To import availability settings, enable the Agent and Skill Promotions preview on the destination. Changing these settings requires `skill:update` on an existing Skill.
+  - To import Preferences, enable them on the destination and grant `aiPreference:import`. Changes require `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`.
+  - New projects require `project:create`. New data tables require `dataTable:create`.
+  - New folders require `folder:create`. Folder changes require a license that supports folders.
+
+  Requires one of these API key scopes: `workflow:import`, `aiPreference:import`, `skill:import`.
+x-required-scope: workflow:import,aiPreference:import,skill:import
+parameters:
+  - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
+requestBody:
+  required: true
+  content:
+    multipart/form-data:
+      schema:
+        type: object
+        properties:
+          preferenceConflictPolicy:
+            type: string
+            enum:
+              - fail
+              - skip
+              - replace
+            description: If a Preference differs, `fail` (default) stops the import, `skip` keeps the existing content, and `replace` updates it. The source and creator stay the same.
+          deletedPreferenceIds:
+            type: string
+            description: JSON array of destination Preference IDs to delete. The package must include Preferences. Personal Preferences must belong to you. Project Preferences must belong to a destination project.
+          package:
+            type: string
+            format: binary
+            description: Gzip-compressed tar archive (`.n8np`).
+          selectedPreferenceIds:
+            type: string
+            description: JSON array of Preference IDs to import. Project Preferences must belong to `selectedProjectId`. Omit to skip Preferences.
+          selectedSkillIds:
+            type: string
+            description: JSON array of source Skill IDs to import. Omit to skip Skills.
+          deletedSkillIds:
+            type: string
+            description: JSON array of destination Skill IDs to delete. You can't delete synced Skills or Skills that are still in use.
+          selectedProjectId:
+            type: string
+            minLength: 1
+            description: Project ID in the package. The destination uses the same ID.
+          selectedWorkflowIds:
+            type: string
+            description: JSON array of workflow IDs in `selectedProjectId`, such as `["wf-1","wf-2"]`. n8n ignores IDs from other projects. Send `[]` to import no workflows.
+          deletedWorkflowIds:
+            type: string
+            description: JSON array of destination workflow IDs to remove. Requires `workflow:delete`. Including a selected workflow's destination ID stops the entire import, even with `skip`. n8n ignores other missing IDs.
+          conflictPolicy:
+            type: string
+            enum:
+              - new-version
+              - fail
+              - skip
+            default: new-version
+            description: |-
+              For matching workflows, `new-version` saves a new version, `skip` keeps the existing version, and `fail` stops the import. Changing archive status requires `workflow:delete`.
+
+              A synced destination Skill always blocks import. `skip` keeps the current content and availability settings. `new-version` applies both from the package. `fail` stops the import if either differs. With `new-version` or `fail`, a new source version can create a local version even if the content matches. This requires `skill:update` for existing Skills. Retries reuse that version.
+          idPolicy:
+            type: string
+            enum:
+              - source
+            default: source
+            description: New workflows use package IDs. Existing matches keep their destination IDs. An ID already in use by another workflow blocks the import.
+          overwriteDeletionPolicy:
+            type: string
+            enum:
+              - archive
+              - hard-delete
+            default: archive
+            description: Applies to `deletedWorkflowIds`. `archive` keeps workflows and execution history recoverable. `hard-delete` permanently deletes both. Check `removedWorkflows[].deletion` because a workflow can stay archived if n8n can't delete it immediately.
+        required:
+          - package
+          - selectedProjectId
+          - selectedWorkflowIds
+        additionalProperties: false
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/importResultDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    description: At least one conflict blocks the import. For example, a workflow selected for import also appears in `deletedWorkflowIds`.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            message:
+              type: string
+            issues:
+              type: array
+              items:
+                $ref: ../../../../shared/spec/schemas/importBlockingIssue.generated.yml
+            preferences:
+              type: array
+              items:
+                oneOf:
+                  - $ref: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                discriminator:
+                  propertyName: scope
+                  mapping:
+                    project: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                    instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                    user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                type: object
+            skills:
+              type: array
+              items:
+                type: object
+                properties:
+                  skillId:
+                    type: string
+                  name:
+                    type: string
+                  projectId:
+                    type: string
+                    nullable: true
+                  status:
+                    type: string
+                    enum:
+                      - created
+                      - updated
+                      - unchanged
+                      - skipped
+                      - deleted
+                  followingAgentCount:
+                    type: integer
+                    minimum: 0
+                  snapshots:
+                    $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
+                required:
+                  - skillId
+                  - name
+                  - projectId
+                  - status
+                  - followingAgentCount
+            counts:
+              type: object
+              properties:
+                preferences:
+                  type: object
+                  properties:
+                    created:
+                      type: number
+                    updated:
+                      type: number
+                    removed:
+                      type: number
+                    skipped:
+                      type: number
+                  required:
+                    - created
+                    - updated
+                    - removed
+                    - skipped
+                skills:
+                  type: object
+                  properties:
+                    created:
+                      type: integer
+                      minimum: 0
+                    updated:
+                      type: integer
+                      minimum: 0
+                    unchanged:
+                      type: integer
+                      minimum: 0
+                    skipped:
+                      type: integer
+                      minimum: 0
+                    deleted:
+                      type: integer
+                      minimum: 0
+                  required:
+                    - created
+                    - updated
+                    - unchanged
+                    - skipped
+                    - deleted
+          required:
+            - message
+  '413':
+    $ref: ../../../../shared/spec/responses/contentTooLarge.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '422':
+    description: Check `issues` for missing dependencies, invalid data, permission limits, or other problems that block the import.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            message:
+              type: string
+            issues:
+              type: array
+              items:
+                $ref: ../../../../shared/spec/schemas/importBlockingIssue.generated.yml
+            preferences:
+              type: array
+              items:
+                oneOf:
+                  - $ref: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                discriminator:
+                  propertyName: scope
+                  mapping:
+                    project: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                    instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                    user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                type: object
+            skills:
+              type: array
+              items:
+                type: object
+                properties:
+                  skillId:
+                    type: string
+                  name:
+                    type: string
+                  projectId:
+                    type: string
+                    nullable: true
+                  status:
+                    type: string
+                    enum:
+                      - created
+                      - updated
+                      - unchanged
+                      - skipped
+                      - deleted
+                  followingAgentCount:
+                    type: integer
+                    minimum: 0
+                  snapshots:
+                    $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
+                required:
+                  - skillId
+                  - name
+                  - projectId
+                  - status
+                  - followingAgentCount
+            counts:
+              type: object
+              properties:
+                preferences:
+                  type: object
+                  properties:
+                    created:
+                      type: number
+                    updated:
+                      type: number
+                    removed:
+                      type: number
+                    skipped:
+                      type: number
+                  required:
+                    - created
+                    - updated
+                    - removed
+                    - skipped
+                skills:
+                  type: object
+                  properties:
+                    created:
+                      type: integer
+                      minimum: 0
+                    updated:
+                      type: integer
+                      minimum: 0
+                    unchanged:
+                      type: integer
+                      minimum: 0
+                    skipped:
+                      type: integer
+                      minimum: 0
+                    deleted:
+                      type: integer
+                      minimum: 0
+                  required:
+                    - created
+                    - updated
+                    - unchanged
+                    - skipped
+                    - deleted
+          required:
+            - message
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '500':
+    description: Internal server error.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            message:
+              type: string
+            issues:
+              type: array
+              items:
+                $ref: ../../../../shared/spec/schemas/importBlockingIssue.generated.yml
+            preferences:
+              type: array
+              items:
+                oneOf:
+                  - $ref: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                discriminator:
+                  propertyName: scope
+                  mapping:
+                    project: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                    instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                    user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                type: object
+            skills:
+              type: array
+              items:
+                type: object
+                properties:
+                  skillId:
+                    type: string
+                  name:
+                    type: string
+                  projectId:
+                    type: string
+                    nullable: true
+                  status:
+                    type: string
+                    enum:
+                      - created
+                      - updated
+                      - unchanged
+                      - skipped
+                      - deleted
+                  followingAgentCount:
+                    type: integer
+                    minimum: 0
+                  snapshots:
+                    $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
+                required:
+                  - skillId
+                  - name
+                  - projectId
+                  - status
+                  - followingAgentCount
+            counts:
+              type: object
+              properties:
+                preferences:
+                  type: object
+                  properties:
+                    created:
+                      type: number
+                    updated:
+                      type: number
+                    removed:
+                      type: number
+                    skipped:
+                      type: number
+                  required:
+                    - created
+                    - updated
+                    - removed
+                    - skipped
+                skills:
+                  type: object
+                  properties:
+                    created:
+                      type: integer
+                      minimum: 0
+                    updated:
+                      type: integer
+                      minimum: 0
+                    unchanged:
+                      type: integer
+                      minimum: 0
+                    skipped:
+                      type: integer
+                      minimum: 0
+                    deleted:
+                      type: integer
+                      minimum: 0
+                  required:
+                    - created
+                    - updated
+                    - unchanged
+                    - skipped
+                    - deleted
+          required:
+            - message

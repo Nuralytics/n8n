@@ -1,0 +1,113 @@
+operationId: updatePromotionEnvironment
+tags:
+  - Promotions
+summary: 'Beta: Update a promotion environment'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Change the name, provider, remote, or settings. Direction and scope are fixed. Send the full `remote` or `settings` object to replace it. Promote settings require `createBranchOnPromotion`.
+
+  Changing the repository or provider type closes reviews in n8n. The merge requests stay open on the Git host.
+
+  If the provider changed during the update, reload and retry (HTTP 409). Project environments can't share a provider (HTTP 409). Wait for active operations to finish before changing the remote, provider, or branch (HTTP 423).
+
+  Requires the `promotions:manageEnvironments` API key scope.
+x-required-scope: promotions:manageEnvironments
+parameters:
+  - schema:
+      type: string
+      format: uuid
+    required: true
+    description: The ID of the promotion environment.
+    name: promotionEnvironmentId
+    in: path
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          name:
+            type: string
+            minLength: 1
+            maxLength: 128
+          providerId:
+            type: string
+            minLength: 1
+            maxLength: 36
+          remote:
+            type: object
+            properties:
+              schemaVersion:
+                type: number
+                enum:
+                  - 1
+              remoteUrl:
+                type: string
+                minLength: 1
+            required:
+              - schemaVersion
+              - remoteUrl
+            additionalProperties: false
+          settings:
+            anyOf:
+              - type: object
+                properties:
+                  schemaVersion:
+                    type: number
+                    enum:
+                      - 1
+                  branchName:
+                    type: string
+                    minLength: 1
+                    maxLength: 255
+                required:
+                  - schemaVersion
+                  - branchName
+                additionalProperties: false
+              - type: object
+                properties:
+                  schemaVersion:
+                    type: number
+                    enum:
+                      - 1
+                  baseBranchName:
+                    type: string
+                    minLength: 1
+                    maxLength: 255
+                  createBranchOnPromotion:
+                    type: boolean
+                    description: For GitLab, push to a new branch from `baseBranchName` and open a merge request. Instance review settings take precedence. Generic Git always pushes to `baseBranchName`.
+                required:
+                  - schemaVersion
+                  - baseBranchName
+                  - createBranchOnPromotion
+                additionalProperties: false
+        additionalProperties: false
+        minProperties: 1
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/promotionEnvironmentPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '423':
+    $ref: ../../../../shared/spec/responses/locked.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

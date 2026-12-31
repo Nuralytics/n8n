@@ -1,0 +1,54 @@
+operationId: updatePromotionSettings
+tags:
+  - Promotions
+summary: 'Beta: Update promotion settings'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Send only the settings you want to change. Turning reviews off sends all promotions directly to the base branch. When reviews are on, GitLab opens a merge request if the instance or environment requires approval. Generic Git always pushes to the base branch.
+
+  Delete all project environments before turning them off. Otherwise, n8n returns HTTP 409 and saves nothing.
+
+  Requires the `promotions:manageEnvironments` API key scope.
+x-required-scope: promotions:manageEnvironments
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          reviewsEnabled:
+            type: boolean
+            description: Turn reviews on or off. If off, all promotions push to the base branch regardless of `requireApproval` or environment settings. Defaults to `true`.
+          requireApproval:
+            type: string
+            enum:
+              - whenConfigured
+              - alwaysRequired
+            description: For GitLab, `whenConfigured` uses each environment's review setting. `alwaysRequired` opens a merge request for every promotion when reviews are on. Generic Git always pushes to the base branch.
+          projectEnvironments:
+            type: boolean
+            description: Whether projects can use their own promotion environments.
+        additionalProperties: false
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/promotionSettingsPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

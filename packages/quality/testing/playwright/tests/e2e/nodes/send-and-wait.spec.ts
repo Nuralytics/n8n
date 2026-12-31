@@ -1,0 +1,153 @@
+import type { SlackBlock } from 'n8n-containers/services/gym';
+
+import { test, expect } from '../../../fixtures/slack';
+import { PublicFormPage } from '../../../pages/PublicFormPage';
+import type { ApiHelpers } from '../../../services/api-helper';
+
+const NOT_A_BOT_USER_AGENT =
+	'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0.0.0';
+
+function extractApprovalUrls(blocks: SlackBlock[]): { approveUrl?: string; rejectUrl?: string } {
+	const buttons = blocks
+		.filter((b) => b.type === 'actions' && b.elements)
+		.flatMap((b) => b.elements?.filter((el) => el.type === 'button' && el.url) ?? []);
+
+	return {
+		approveUrl: buttons.find((btn) => btn.url?.includes('approved=true'))?.url,
+		rejectUrl: buttons.find((btn) => btn.url?.includes('approved=false'))?.url,
+	};
+}
+
+function extractFormUrl(blocks: SlackBlock[]): string | undefined {
+	const buttons = blocks
+		.filter((b) => b.type === 'actions' && b.elements)
+		.flatMap((b) => b.elements?.filter((el) => el.type === 'button' && el.url) ?? []);
+
+	// For custom forms, there's a single button with the form URL (contains signature)
+	return buttons.find((btn) => btn.url?.includes('signature='))?.url;
+}
+
+async function clickApprovalLink(api: ApiHelpers, url: string) {
+	const response = await api.webhooks.trigger(url, {
+		headers: { 'User-Agent': NOT_A_BOT_USER_AGENT },
+	});
+	expect(response.ok()).toBe(true);
+}
+
+test.use({ capability: { services: ['gym'] } });
+
+test.describe(
+	'Send and Wait workflow interactions',
+	{ annotation: [{ type: 'owner', description: 'NODES' }] },
+	() => {
+		test('should complete approval flow when clicking approve URL', async ({ n8n, slack }) => {
+			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
+				'send-and-wait-approval.json',
+				{ transform: slack.withCredential },
+			);
+			await n8n.navigate.toWorkflow(workflowId);
+
+			await n8n.canvas.clickExecuteWorkflowButton('Manual Trigger');
+
+			await n8n.api.workflows.waitForWorkflowStatus(workflowId, 'waiting', 10000);
+
+			const { approveUrl } = extractApprovalUrls(
+				await slack.deliveredBlocks('Please approve this test request'),
+			);
+			expect(approveUrl).toContain('signature=');
+
+			await clickApprovalLink(n8n.api, approveUrl!);
+
+			await expect(n8n.canvas.getNodeSuccessStatusIndicator('Capture Result')).toBeVisible();
+		});
+
+		test('should reject requests with invalid signatures', async ({ n8n, slack }) => {
+			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
+				'send-and-wait-approval.json',
+				{ transform: slack.withCredential },
+			);
+			await n8n.navigate.toWorkflow(workflowId);
+
+			await n8n.canvas.clickExecuteWorkflowButton('Manual Trigger');
+
+			const execution = await n8n.api.workflows.waitForWorkflowStatus(workflowId, 'waiting', 10000);
+
+			await slack.deliveredBlocks('Please approve this test request');
+
+			const unsignedResponse = await n8n.api.webhooks.trigger(
+				`/webhook-waiting/${execution.id}/slack-send-wait`,
+			);
+			expect(unsignedResponse.status()).toBe(401);
+
+			const tamperedResponse = await n8n.api.webhooks.trigger(
+				`/webhook-waiting/${execution.id}/slack-send-wait?approved=true&signature=tampered`,
+			);
+			expect(tamperedResponse.status()).toBe(401);
+		});
+
+		test('should complete form submission flow', async ({ n8n, slack }) => {
+			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
+				'send-and-wait-form.json',
+				{ transform: slack.withCredential },
+			);
+			await n8n.navigate.toWorkflow(workflowId);
+
+			await n8n.canvas.clickExecuteWorkflowButton();
+
+			await n8n.api.workflows.waitForWorkflowStatus(workflowId, 'waiting', 10000);
+
+			const formUrl = extractFormUrl(await slack.deliveredBlocks('Please fill out this form'));
+			expect(formUrl).toContain('signature=');
+
+			const formPage = await PublicFormPage.fromNewTab(n8n.page.context(), formUrl!);
+
+			await formPage.expectText('Test Form', { timeout: 10000 });
+			await formPage.expectText('Please provide your information');
+
+			await formPage.fillField('Name', 'John Doe');
+			await formPage.fillField('Email', 'john@example.com');
+			await formPage.fillField('Comments', 'This is a test comment');
+
+			await formPage.submit('Submit Form');
+
+			await formPage.expectText('Got it, thanks', { timeout: 10000 });
+
+			await formPage.close();
+
+			await expect(n8n.canvas.getNodeSuccessStatusIndicator('Capture Result')).toBeVisible();
+
+			await n8n.canvas.openNode('Capture Result');
+			await expect(n8n.ndv.outputPanel.getTbodyCell(0, 0)).toHaveText('John Doe');
+			await expect(n8n.ndv.outputPanel.getTbodyCell(0, 1)).toHaveText('john@example.com');
+			await expect(n8n.ndv.outputPanel.getTbodyCell(0, 2)).toHaveText('This is a test comment');
+		});
+
+		test('should complete approval flow in production mode (activated workflow)', async ({
+			n8n,
+			slack,
+		}) => {
+			const { workflowId, webhookPath } = await n8n.api.workflows.importWorkflowFromFile(
+				'send-and-wait-approval.json',
+				{ transform: slack.withCredential },
+			);
+
+			await n8n.navigate.toWorkflow(workflowId);
+			await n8n.canvas.publishWorkflow();
+
+			const triggerResponse = await n8n.api.webhooks.trigger(`/webhook/${webhookPath}`);
+			expect(triggerResponse.ok()).toBe(true);
+
+			await n8n.api.workflows.waitForWorkflowStatus(workflowId, 'waiting', 10000);
+
+			const { approveUrl } = extractApprovalUrls(
+				await slack.deliveredBlocks('Please approve this test request'),
+			);
+			expect(approveUrl).toContain('signature=');
+
+			await clickApprovalLink(n8n.api, approveUrl!);
+
+			const execution = await n8n.api.workflows.waitForWorkflowStatus(workflowId, 'success', 10000);
+			expect(execution.status).toBe('success');
+		});
+	},
+);

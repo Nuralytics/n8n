@@ -1,0 +1,74 @@
+operationId: getPromotionProviderRepositoryBranches
+tags:
+  - Promotions
+summary: 'Beta: List GitLab branches'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Use the URL-encoded `fullPath` or `remote.repositoryPath` as `repositoryId`. You can also use the GitLab project ID. The response identifies the default branch.
+
+  GitLab returns up to 100 results per page. Follow `nextCursor` even on short pages. If the response is too large, retry with a smaller `limit` and no cursor.
+
+  Requires the `promotions:manageProviders` API key scope.
+x-required-scope: promotions:manageProviders
+parameters:
+  - $ref: ../../../../shared/spec/parameters/limit.yml
+  - $ref: ../../../../shared/spec/parameters/cursor.yml
+  - schema:
+      type: string
+    required: true
+    description: The ID of the promotion provider.
+    name: promotionProviderId
+    in: path
+  - schema:
+      type: string
+      minLength: 1
+      maxLength: 256
+    required: true
+    description: URL-encoded repository `fullPath` or GitLab project ID.
+    name: repositoryId
+    in: path
+  - schema:
+      type: string
+      maxLength: 255
+    required: false
+    name: search
+    in: query
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            data:
+              type: array
+              items:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  isDefault:
+                    type: boolean
+                required:
+                  - name
+                  - isDefault
+            nextCursor:
+              type: string
+              nullable: true
+          required:
+            - data
+            - nextCursor
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

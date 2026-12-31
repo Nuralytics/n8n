@@ -1,0 +1,179 @@
+operationId: exportPackage
+tags:
+  - N8nPackage
+summary: 'Beta: Export an n8n package'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Download a `.n8np` archive. The source needs a license for n8n packages. The destination must support format 1.
+
+  Select at least one item. You can combine Agents, workflows, and folders, or export whole projects instead. You can also export Skills and Preferences separately or with either selection.
+
+  **API key scopes by selection**
+
+  - Agents require `agent:export`.
+  - Workflows and folders require `workflow:export`.
+  - Projects require `project:export`, which covers their Agents and workflows.
+  - Selected Skills require `skill:export`.
+  - Preferences require `aiPreference:export`.
+  - Exporting referenced variable values requires `variable:list`.
+
+  You need access to all included items. Dependencies require no extra export scopes.
+
+  Agents include referenced Skills, custom tools, and schedules. The package excludes knowledge base files and runtime data. Synced Skills include saved content only.
+
+  Skills selected with `skillIds` or `includeSkills` use their latest saved versions. When the export uses a published Agent version, it keeps the Skill versions recorded at publication. Draft Agents follow the latest saved Skill versions unless the Agent and Skill Promotions preview is on. The preview also includes Skill availability settings for n8n Assistant and MCP clients.
+
+  Requires one of these API key scopes: `project:export`, `workflow:export`, `agent:export`, `aiPreference:export`, `skill:export`.
+x-required-scope: project:export,workflow:export,agent:export,aiPreference:export,skill:export
+parameters:
+  - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          preferenceIds:
+            type: array
+            items:
+              type: string
+              format: uuid
+            minItems: 1
+            maxItems: 300
+            description: IDs of saved AI instructions (Preferences) to export. You can select instance Preferences, your personal Preferences, and project Preferences you can access.
+          includePreferences:
+            type: boolean
+            description: Include Preferences from the selected projects. Requires `projectIds`. Use `preferenceIds` for instance and personal Preferences.
+          skillIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+            minItems: 1
+            maxItems: 300
+            description: Project or instance Skill IDs to export. Each Skill uses its latest saved version.
+          includeSkills:
+            type: boolean
+            description: Include all Skills in the selected projects. Requires `projectIds` and read access to the Skills.
+          agentIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+            minItems: 1
+            maxItems: 300
+            description: Agent IDs to export. Requires the Agents module.
+            example:
+              - uT9LdQx7rK2MvB4f
+          workflowIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+            minItems: 1
+            maxItems: 300
+            description: Workflow IDs to export.
+            example:
+              - 2tUt1wbLX592XDdX
+          folderIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+            minItems: 1
+            maxItems: 300
+            description: Folder IDs to export, including all subfolders.
+            example:
+              - 9xKp2mNqRzAbCdEf
+          projectIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+            minItems: 1
+            maxItems: 300
+            description: Project IDs to export. Projects include their Agents when the Agents module is on.
+            example:
+              - Ox8O54VQrmBrb4qL
+          includeVariableValues:
+            type: boolean
+            default: true
+            description: Include the values of referenced variables. Set to `false` to export only their names and types.
+          includeTags:
+            type: boolean
+            default: true
+            description: Include workflow tags.
+          dependencyPolicy:
+            type: string
+            enum:
+              - fail
+              - reference-only
+              - include-in-package
+            default: fail
+            description: If a required workflow or Agent is missing, `fail` stops the export. `include-in-package` adds all dependencies you can access, including their dependencies. `reference-only` lists them as requirements without exporting them. This includes static workflow references and disabled Agent references.
+            example: fail
+          versionPolicy:
+            type: string
+            enum:
+              - published-strict
+              - prefer-published
+              - ignore-unpublished
+              - latest
+            default: latest
+            description: |-
+              `latest` exports drafts. `published-strict` requires published versions. `prefer-published` uses drafts only when no published version exists. `ignore-unpublished` skips unpublished workflows and Agents.
+
+              The version determines which dependencies to export. Workflow names, settings, and tags always use their current values, as do Agent names and MCP availability.
+
+              Skills selected with `skillIds` or `includeSkills` use their latest saved versions. When the export uses a published Agent version, it keeps the Skill versions recorded at publication. Draft Agents follow the latest saved Skill versions unless the Agent and Skill Promotions preview is on.
+            example: latest
+          credentialExportPolicy:
+            type: string
+            enum:
+              - expression-values-only
+              - expressions-and-settings
+              - no-values
+            default: expression-values-only
+            description: |-
+              `expression-values-only` exports expressions and any values needed to show those fields. Older versions of n8n can read this credential file structure. `expressions-and-settings` also exports switches, dropdowns, multiple selections, numbers, and allowed domain settings. It excludes secrets and lists omitted fields in `omittedFields`, which older versions of n8n can't read.
+
+              `no-values` exports only the credential ID, name, type, and description. This also applies to credentials you can't update.
+            example: expression-values-only
+          includeArchived:
+            type: boolean
+            default: false
+            description: Include archived workflows in folders and archived workflows and Agents in projects. They stay archived on import. n8n always exports items you select by ID.
+            example: false
+        additionalProperties: false
+responses:
+  '200':
+    description: Gzip-compressed tar archive (`.n8np`).
+    headers:
+      X-N8n-Export-Counts:
+        description: JSON counts include folder contents and dependencies added during export. For example, `{"agents":1,"workflows":2,"folders":1,"credentials":0,"dataTables":0,"variables":0,"tags":0}`. The `skills` and `preferences` counts are optional.
+        required: true
+        schema:
+          type: string
+    content:
+      application/gzip:
+        schema:
+          type: string
+          format: binary
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '422':
+    description: A workflow contains invalid data. The message identifies the workflow and fields to fix.
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

@@ -1,0 +1,54 @@
+operationId: createPromotionEnvironment
+tags:
+  - Promotions
+summary: 'Beta: Create a promotion environment'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Choose an existing provider and supply settings for one direction. GitLab environments use the provider's base URL and the repository path. Generic Git stores the full remote URL.
+
+  The instance can have one environment per direction. For `scope=projects`, enable project environments first and use a dedicated provider. A shared provider returns HTTP 409.
+
+  Requires the `promotions:manageEnvironments` API key scope.
+x-required-scope: promotions:manageEnvironments
+parameters:
+  - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        oneOf:
+          - $ref: ../../../../shared/spec/schemas/createPromotionApplyEnvironment.generated.yml
+          - $ref: ../../../../shared/spec/schemas/createPromotionPromoteEnvironment.generated.yml
+        discriminator:
+          propertyName: direction
+          mapping:
+            apply: ../../../../shared/spec/schemas/createPromotionApplyEnvironment.generated.yml
+            promote: ../../../../shared/spec/schemas/createPromotionPromoteEnvironment.generated.yml
+        type: object
+responses:
+  '201':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/promotionEnvironmentPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '422':
+    $ref: ../../../../shared/spec/responses/unprocessableEntity.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

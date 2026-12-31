@@ -1,0 +1,81 @@
+operationId: updatePromotionProvider
+tags:
+  - Promotions
+summary: 'Beta: Update a promotion provider'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Include `auth` to replace credentials for every environment that uses this provider. You can't change the authentication method. Changing the GitLab API destination also requires `auth`. n8n verifies the new credentials and host settings before saving.
+
+  If the provider changed during the update (HTTP 409), reload it and retry. Wait for active operations to finish before changing the base URL (HTTP 423).
+
+  Requires the `promotions:manageProviders` API key scope.
+x-required-scope: promotions:manageProviders
+parameters:
+  - schema:
+      type: string
+    required: true
+    description: The ID of the promotion provider.
+    name: promotionProviderId
+    in: path
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          name:
+            type: string
+            minLength: 1
+            maxLength: 128
+          auth:
+            oneOf:
+              - $ref: ../../../../shared/spec/schemas/promotionGitSshKeyAuthUpdate.generated.yml
+              - $ref: ../../../../shared/spec/schemas/promotionGitTokenAuth.generated.yml
+            discriminator:
+              propertyName: authType
+              mapping:
+                ssh-key: ../../../../shared/spec/schemas/promotionGitSshKeyAuthUpdate.generated.yml
+                token: ../../../../shared/spec/schemas/promotionGitTokenAuth.generated.yml
+            type: object
+          config:
+            type: object
+            properties:
+              schemaVersion:
+                type: number
+                enum:
+                  - 1
+              baseUrl:
+                type: string
+            required:
+              - schemaVersion
+              - baseUrl
+            additionalProperties: false
+        additionalProperties: false
+        minProperties: 1
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/promotionProviderPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '423':
+    $ref: ../../../../shared/spec/responses/locked.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml
